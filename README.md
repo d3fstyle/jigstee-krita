@@ -2,7 +2,7 @@
 
 Screen-print **spot-color separation** plugin for **Krita 6**.
 
-It ports the Jigstee / automatee separation engine to NumPy, runs on the active paint layer, and writes a named layer group of ink plates (plus a white base) above that layer — ready for screen-print workflows.
+It ports the [Jigstee](https://jigstee.d3fstyle.com) separation engine to NumPy, runs on the active paint layer, and writes a named layer group of ink plates (plus a white base) above that layer — ready for screen-print workflows.
 
 ## What it does
 
