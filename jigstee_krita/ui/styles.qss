@@ -1,0 +1,122 @@
+/* Scoped to Jigstee dialog only */
+QDialog#JigsteeDialog {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                stop:0 #1c1f24, stop:1 #121418);
+    color: #e8eaed;
+}
+
+QDialog#JigsteeDialog QLabel {
+    color: #c5c9d0;
+    font-size: 12px;
+}
+
+QDialog#JigsteeDialog QLabel#TitleLabel {
+    color: #f4f6f8;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+}
+
+QDialog#JigsteeDialog QLabel#SubtitleLabel {
+    color: #8b929c;
+    font-size: 11px;
+}
+
+QDialog#JigsteeDialog QFrame#Card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 10px;
+}
+
+QDialog#JigsteeDialog QPushButton {
+    background: #2a3038;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px;
+    padding: 8px 14px;
+    color: #f0f2f5;
+    font-weight: 500;
+}
+
+QDialog#JigsteeDialog QPushButton:hover {
+    background: #343b45;
+}
+
+QDialog#JigsteeDialog QPushButton#PrimaryButton {
+    background: #d7e0c8;
+    color: #1a1d14;
+    border: none;
+}
+
+QDialog#JigsteeDialog QPushButton#PrimaryButton:hover {
+    background: #e4ecd6;
+}
+
+QDialog#JigsteeDialog QPushButton:disabled {
+    color: #6a7078;
+    background: #22262c;
+}
+
+QDialog#JigsteeDialog QSlider::groove:horizontal {
+    height: 4px;
+    background: #2e343c;
+    border-radius: 2px;
+}
+
+QDialog#JigsteeDialog QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    background: #d7e0c8;
+    border-radius: 7px;
+}
+
+QDialog#JigsteeDialog QGraphicsView {
+    background: #0e1013;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 8px;
+}
+
+QDialog#JigsteeDialog QListWidget {
+    background: transparent;
+    border: none;
+    outline: none;
+}
+
+QDialog#JigsteeDialog QListWidget::item {
+    padding: 6px;
+    border-radius: 6px;
+}
+
+QDialog#JigsteeDialog QListWidget::item:selected {
+    background: rgba(215, 224, 200, 0.15);
+}
+
+QDialog#JigsteeDialog QProgressBar {
+    border: none;
+    background: #2e343c;
+    border-radius: 4px;
+    text-align: center;
+    color: #c5c9d0;
+    height: 10px;
+}
+
+QDialog#JigsteeDialog QProgressBar::chunk {
+    background: #d7e0c8;
+    border-radius: 4px;
+}
+
+QDialog#JigsteeDialog QComboBox,
+QDialog#JigsteeDialog QSpinBox,
+QDialog#JigsteeDialog QDoubleSpinBox,
+QDialog#JigsteeDialog QLineEdit {
+    background: #22262c;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    padding: 4px 8px;
+    color: #e8eaed;
+}
+
+QDialog#JigsteeDialog QCheckBox {
+    color: #c5c9d0;
+    spacing: 8px;
+}

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=Krita/PythonPlugin
+X-KDE-Library=jigstee_krita
+X-Python-2-Compatible=false
+Name=Jigstee Color Separation
+Comment=Screen-print spot color separation for the active layer

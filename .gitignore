@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Virtual envs / packaging
+.venv/
+venv/
+env/
+dist/
+build/
+*.egg-info/
+jigstee_krita.egg-info/
+*.egg
+pip-wheel-metadata/
+
+# Numba cache
+*.nbc
+*.nbi
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local / agent noise
+.cursor/
+agent-tools/
+*.log
