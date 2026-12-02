@@ -14,6 +14,51 @@ It ports the [Jigstee](https://jigstee.d3fstyle.com) separation engine to NumPy,
 
 Preview zoom (Fit ↔ 100%) is display-only. **Calculate always runs at full document resolution.**
 
+![Jigstee dialog — preview, palette, and screen settings](docs/images/dialog-screenshot.png)
+
+## How to use
+
+1. Select a **paint layer** in Krita (U8 recommended).
+2. Open **Tools → Scripts → Jigstee Color Separation…**
+3. Choose palette mode and tune settings (below).
+4. **Calculate** — full separation at document resolution; preview updates; result is cached.
+5. Tweak screen/trap knobs → **Apply screen settings** (reuses cache when possible).
+6. **Apply to document** — writes the `Jigstee Separation` group above the target layer.
+
+### Palette
+
+| Control | What it does |
+|---------|----------------|
+| **Auto / Manual** | Auto extracts inks from the layer. Manual: click the preview to sample colors (max 10). |
+| **Max** | Cap on how many colors Auto will keep (1–10). |
+| **Merge** | Combine selected swatches into one ink. |
+| **Rename** | Label a selected swatch. |
+| **Remove** | Drop selected swatches (also <kbd>Delete</kbd>). |
+| **Clear picks** | Wipe the manual palette. |
+
+### Settings
+
+| Setting | What it does |
+|---------|----------------|
+| **Frequency** | AM halftone **cell size in pixels** (range 2–64). **Higher = larger cells = coarser / thicker dots.** Lower = finer, denser screen. *Note: the label is inverted vs print LPI — true “more frequency” would mean smaller dots; here the number is the cell size, not lines-per-inch.* |
+| **Angle°** | Screen angle for the AM grid (0–90°). Rotate to reduce moiré when stacking plates. |
+| **Trap px** | Overlap between stacked inks (choke + dilate) so gaps don’t show when printing. `0` disables trap. Cheap to re-apply from cache when only this changes. |
+| **Edge max px** | Max stroke/edge thickness (px) treated as a hard edge for soft/blend zones. Thicker soft areas beyond this are handled differently in classify. |
+| **Solid dist** | Color-distance threshold: how close a pixel must be to a palette color (or a two-ink mix) to count as solid / valid blend vs “uncertain”. Higher = more forgiving matching. |
+| **Merge thr** | Auto palette: how aggressively nearby colors merge into one ink. Higher = fewer, broader colors. |
+| **Disable AM on selected inks** | When checked, selected palette inks skip AM halftone (print as solid coverage for those inks). |
+
+### Actions
+
+| Button | What it does |
+|--------|----------------|
+| **Reload active layer** | Re-read the currently selected paint layer into the dialog. |
+| **Calculate** | Run the full pipeline; cache plates + preview. |
+| **Apply screen settings** | Recompute from cache (trap-only if only trap changed; full re-separate if classify/screen/palette knobs changed). |
+| **Apply to document** | Write cached plates into the document. If the UI drifted from the cache, applies the delta first. |
+
+Preview **Fit** / **100%** only affect the dialog view — never the separation resolution.
+
 ## How it works
 
 ```
@@ -146,15 +191,6 @@ On Windows, binary wheels must match both **Python version** and **architecture*
 5. Open **Tools → Scripts → Jigstee Color Separation…**
 
 If NumPy is missing, the plugin shows a warning dialog instead of opening the UI.
-
-## Usage
-
-1. Select a **paint layer** (U8 recommended).
-2. Choose **Auto** or **Manual** palette (manual: click the preview to sample colors; remove with the palette list).
-3. Adjust merge / max colors / trap / screen-related knobs as needed.
-4. **Calculate** — runs the full pipeline; preview updates; result stays cached.
-5. **Apply screen settings** — reuses the cache (trap-only or full re-separate depending on what changed).
-6. **Apply to document** — writes the cached plates. If the UI diverged from the cache, it applies the delta first, then writes.
 
 ## Output
 
