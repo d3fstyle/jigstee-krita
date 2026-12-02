@@ -203,4 +203,6 @@ Architecture notes: [docs/design.md](docs/design.md).
 
 ## License
 
-Add a `LICENSE` file before publishing if you want a clear open-source grant. The engine logic is a NumPy port of the Jigstee / automatee frontend separator.
+[MIT](LICENSE) — Copyright (c) 2026 Jorge.
+
+The engine logic is a NumPy port of the [Jigstee](https://jigstee.d3fstyle.com) frontend separator.
