@@ -30,9 +30,10 @@ def test_vectorized_classify_matches_ref_on_mixed_image():
         alpha_threshold=8,
         soft_alpha_cutoff=250,
         solid_dist=18,
-        frequency=8,
-        angle_deg=0,
         edge_max_width_px=2,
+        cell_px=[8.0, 8.0],
+        angle_deg=[0.0, 45.0],
+        shape=["circle", "square"],
         am_enabled=[True, True],
     )
 

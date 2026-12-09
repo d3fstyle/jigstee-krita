@@ -9,7 +9,9 @@ Port the Jigstee screen-print color separation engine into a Krita 6 Python plug
 - **UI:** Extension + PyQt6 dialog styled with scoped QSS (zen look; no extra UI stack).
 - **Engine:** 1:1 port of the automatee/Jigstee TypedArray pipeline to NumPy; heavy work on a QThread.
 - **Dependencies:** NumPy only (no Pillow). PyQt6 and LibKis ship with Krita.
-- **Feature parity (no paywall):** auto/manual palette, merge/rename, screen/trap/edge settings, thumbnail preview, Calculate / Apply screen / Apply to document.
+- **Feature parity (no paywall):** auto/manual palette, merge/rename, per-ink LPI/angle/shape screen, trap/edge/white-choke settings, thumbnail preview, Calculate / Apply screen / Apply to document.
+- **Per-ink screen:** `PaletteColor` stores `lpi`, `angle_deg`, `shape`, `am_enabled`; cell size is `dpi / lpi` from `document.resolution()`.
+- **White choke:** erode underbase by `white_choke_px` before trap so stacked plates don’t show a white halo.
 - **Output:** group above the target layer; white base included; stack ordered by coverage (more paint at bottom); layer names `{ii}_#{rrggbb}` with `00` = top of stack.
 
 ## Architecture

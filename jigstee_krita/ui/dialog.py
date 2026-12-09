@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -29,7 +30,17 @@ from ..engine.color_math import rgb_to_hex
 from ..engine.mask_utils import composite_masks_to_rgba, display_size, downsample_mask, rgba_to_qimage_bgra
 from ..engine.palette import merge_palette_colors, merge_palette_colors_keeping
 from ..engine.pipeline import PreTrapState, sort_ink_order_by_luminance
-from ..engine.types import DEFAULT_SETTINGS, PaletteColor, Rgb, SeparationResult, SeparationSettings
+from ..engine.types import (
+    DEFAULT_LPI,
+    DEFAULT_SETTINGS,
+    HalftoneShape,
+    PaletteColor,
+    Rgb,
+    SeparationResult,
+    SeparationSettings,
+    default_angle_for_index,
+    lpi_to_cell_px,
+)
 from ..krita_io import read_active_paint_layer, write_separation_group
 from ..session_cache import SessionCache
 from ..worker import ExtractPaletteWorker, SeparateWorker, TrapOnlyWorker
@@ -37,6 +48,14 @@ from .widgets import PaletteList, ZoomPreview
 
 # Display-only downscale for QGraphicsView (engine always full-res).
 DISPLAY_MAX_EDGE = 4096
+
+_SHAPE_LABELS: list[tuple[str, HalftoneShape]] = [
+    ("Circle", "circle"),
+    ("Ellipse", "ellipse"),
+    ("Square", "square"),
+    ("Line", "line"),
+    ("Diamond", "diamond"),
+]
 
 
 def _load_stylesheet() -> str:
@@ -82,20 +101,22 @@ class JigsteeDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("JigsteeDialog")
         self.setWindowTitle("Jigstee — Color Separation")
-        self.setMinimumSize(960, 640)
         self.setStyleSheet(_load_stylesheet())
 
         self._pixels: np.ndarray | None = None
         self._width = 0
         self._height = 0
+        self._document_dpi = DEFAULT_SETTINGS.document_dpi
         self._palette: list[PaletteColor] = []
         self._ink_order: list[str] = []
         self._cache = SessionCache()
         self._worker = None
         self._showing_source = True
         self._write_after_recompute = False
+        self._loading_ink_ui = False
 
         self._build_ui()
+        self._apply_minimum_window_size()
         self._reload_layer()
 
     def _build_ui(self) -> None:
@@ -113,6 +134,7 @@ class JigsteeDialog(QDialog):
 
         self.preview = ZoomPreview()
         self.preview.pixel_picked.connect(self._on_pixel_picked)
+        self.preview.zoom_changed.connect(self._on_zoom_changed)
         left.addWidget(self.preview, stretch=1)
 
         zoom_row = QHBoxLayout()
@@ -142,6 +164,8 @@ class JigsteeDialog(QDialog):
         palette_card = QFrame()
         palette_card.setObjectName("Card")
         pc = QVBoxLayout(palette_card)
+        pc.setContentsMargins(10, 10, 10, 10)
+        pc.setSpacing(8)
         pc.addWidget(QLabel("Palette"))
 
         mode_row = QHBoxLayout()
@@ -158,7 +182,9 @@ class JigsteeDialog(QDialog):
 
         self.palette_list = PaletteList()
         self.palette_list.setSelectionMode(self.palette_list.SelectionMode.ExtendedSelection)
-        pc.addWidget(self.palette_list)
+        self.palette_list.setMinimumHeight(88)
+        self.palette_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        pc.addWidget(self.palette_list, stretch=1)
 
         pal_btns = QHBoxLayout()
         self.merge_btn = QPushButton("Merge")
@@ -174,40 +200,90 @@ class JigsteeDialog(QDialog):
         pal_btns.addWidget(self.remove_btn)
         pal_btns.addWidget(self.clear_manual_btn)
         pc.addLayout(pal_btns)
-        right.addWidget(palette_card)
+        right.addWidget(palette_card, stretch=1)
+
+        settings_row = QHBoxLayout()
+        settings_row.setSpacing(12)
+
+        screen_card = QFrame()
+        screen_card.setObjectName("Card")
+        screen_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
+        screen_form = QFormLayout(screen_card)
+        screen_form.setContentsMargins(10, 10, 10, 10)
+        screen_form.setHorizontalSpacing(8)
+        screen_form.setVerticalSpacing(4)
+        screen_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        screen_form.addRow(QLabel("Screen (per ink)"))
+        self.ink_combo = QComboBox()
+        self.ink_combo.currentIndexChanged.connect(self._on_ink_combo_changed)
+        screen_form.addRow("Ink", self.ink_combo)
+        self.lpi = QDoubleSpinBox()
+        self.lpi.setRange(5, 150)
+        self.lpi.setDecimals(1)
+        self.lpi.setValue(DEFAULT_LPI)
+        self.lpi.valueChanged.connect(self._on_ink_screen_edited)
+        self.angle = QDoubleSpinBox()
+        self.angle.setRange(0, 90)
+        self.angle.setDecimals(1)
+        self.angle.setValue(45.0)
+        self.angle.valueChanged.connect(self._on_ink_screen_edited)
+        self.shape_combo = QComboBox()
+        for label, _shape in _SHAPE_LABELS:
+            self.shape_combo.addItem(label)
+        self.shape_combo.currentIndexChanged.connect(self._on_ink_screen_edited)
+        self.enable_am = QCheckBox("Enable AM")
+        self.enable_am.setChecked(True)
+        self.enable_am.toggled.connect(self._on_ink_screen_edited)
+        self.cell_hint = QLabel("")
+        self.cell_hint.setObjectName("SubtitleLabel")
+        self.cell_hint.setWordWrap(True)
+        screen_form.addRow("LPI", self.lpi)
+        screen_form.addRow("Angle°", self.angle)
+        screen_form.addRow("Shape", self.shape_combo)
+        screen_form.addRow(self.enable_am)
+        screen_form.addRow(self.cell_hint)
+        settings_row.addWidget(screen_card, stretch=1)
 
         settings_card = QFrame()
         settings_card.setObjectName("Card")
+        settings_card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         form = QFormLayout(settings_card)
-        self.frequency = QDoubleSpinBox()
-        self.frequency.setRange(2, 64)
-        self.frequency.setValue(DEFAULT_SETTINGS.frequency)
-        self.angle = QDoubleSpinBox()
-        self.angle.setRange(0, 90)
-        self.angle.setValue(DEFAULT_SETTINGS.angle_deg)
+        form.setContentsMargins(10, 10, 10, 10)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(4)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.addRow(QLabel("Globals"))
         self.trap = QDoubleSpinBox()
         self.trap.setRange(0, 20)
         self.trap.setValue(DEFAULT_SETTINGS.trap_px)
+        self.trap.valueChanged.connect(self._refresh_dirty_button)
+        self.white_choke = QDoubleSpinBox()
+        self.white_choke.setRange(0, 10)
+        self.white_choke.setDecimals(1)
+        self.white_choke.setValue(DEFAULT_SETTINGS.white_choke_px)
+        self.white_choke.valueChanged.connect(self._refresh_dirty_button)
         self.edge = QDoubleSpinBox()
         self.edge.setRange(0, 20)
         self.edge.setValue(DEFAULT_SETTINGS.edge_max_width_px)
+        self.edge.valueChanged.connect(self._refresh_dirty_button)
         self.solid = QDoubleSpinBox()
         self.solid.setRange(1, 80)
         self.solid.setValue(DEFAULT_SETTINGS.solid_dist)
+        self.solid.valueChanged.connect(self._refresh_dirty_button)
         self.merge_thr = QDoubleSpinBox()
         self.merge_thr.setRange(1, 80)
         self.merge_thr.setValue(DEFAULT_SETTINGS.merge_threshold)
-        form.addRow("Frequency", self.frequency)
-        form.addRow("Angle°", self.angle)
+        self.merge_thr.valueChanged.connect(self._refresh_dirty_button)
         form.addRow("Trap px", self.trap)
+        form.addRow("White choke px", self.white_choke)
         form.addRow("Edge max px", self.edge)
         form.addRow("Solid dist", self.solid)
         form.addRow("Merge thr", self.merge_thr)
-        self.disable_am = QCheckBox("Disable AM on selected inks")
-        form.addRow(self.disable_am)
-        right.addWidget(settings_card)
+        settings_row.addWidget(settings_card, stretch=1)
+        right.addLayout(settings_row)
 
         actions = QVBoxLayout()
+        actions.setSpacing(6)
         self.reload_btn = QPushButton("Reload active layer")
         self.reload_btn.clicked.connect(self._reload_layer)
         self.calc_btn = QPushButton("Calculate")
@@ -222,21 +298,34 @@ class JigsteeDialog(QDialog):
         for btn in (self.reload_btn, self.calc_btn, self.apply_screen_btn, self.apply_doc_btn):
             actions.addWidget(btn)
         right.addLayout(actions)
-        right.addStretch(1)
         root.addLayout(right, stretch=2)
 
         delete_shortcut = QShortcut(QKeySequence(Qt.Key.Key_Delete), self)
         delete_shortcut.activated.connect(self._remove_selected)
         self._on_mode_changed()
+        self._set_screen_controls_enabled(False)
+        self._refresh_cell_hint()
+        self._refresh_dirty_button()
+
+    def _apply_minimum_window_size(self) -> None:
+        """Lock min size to the layout's real minimum so controls aren't clipped on open."""
+        layout = self.layout()
+        if layout is None:
+            return
+        self.preview.setMinimumSize(280, 280)
+        layout.activate()
+        min_size = layout.totalMinimumSize()
+        # Buffer for host chrome / font metrics (Krita embeds the dialog).
+        min_w = min_size.width() + 32
+        min_h = min_size.height() + 32
+        self.setMinimumSize(min_w, min_h)
+        self.resize(max(min_w, 1000), max(min_h, min_h))
 
     def _settings_from_ui(self) -> SeparationSettings:
-        am_disabled: list[str] = []
-        if self.disable_am.isChecked():
-            am_disabled = self.palette_list.selected_ids()
         return SeparationSettings(
-            frequency=self.frequency.value(),
-            angle_deg=self.angle.value(),
             trap_px=self.trap.value(),
+            white_choke_px=self.white_choke.value(),
+            document_dpi=self._document_dpi,
             alpha_threshold=DEFAULT_SETTINGS.alpha_threshold,
             merge_threshold=self.merge_thr.value(),
             max_colors=self.max_colors.value(),
@@ -244,12 +333,113 @@ class JigsteeDialog(QDialog):
             solid_dist=self.solid.value(),
             soft_alpha_cutoff=DEFAULT_SETTINGS.soft_alpha_cutoff,
             ink_density_threshold=DEFAULT_SETTINGS.ink_density_threshold,
-            am_disabled_color_ids=am_disabled,
         )
+
+    def _selected_palette_color(self) -> PaletteColor | None:
+        idx = self.ink_combo.currentIndex()
+        if idx < 0 or idx >= len(self._palette):
+            return None
+        color_id = self.ink_combo.currentData()
+        if color_id is None:
+            return None
+        return next((c for c in self._palette if c.id == color_id), None)
+
+    def _sync_ink_combo(self, prefer_id: str | None = None) -> None:
+        self._loading_ink_ui = True
+        self.ink_combo.blockSignals(True)
+        self.ink_combo.clear()
+        for color in self._palette:
+            self.ink_combo.addItem(f"{color.label} ({rgb_to_hex(color.rgb)})", color.id)
+        self.ink_combo.blockSignals(False)
+        if self._palette:
+            target = prefer_id
+            if target is None or not any(c.id == target for c in self._palette):
+                target = self._palette[0].id
+            for i in range(self.ink_combo.count()):
+                if self.ink_combo.itemData(i) == target:
+                    self.ink_combo.setCurrentIndex(i)
+                    break
+            self._load_ink_screen_into_ui()
+            self._set_screen_controls_enabled(True)
+        else:
+            self._set_screen_controls_enabled(False)
+            self._refresh_cell_hint()
+        self._loading_ink_ui = False
+        self._refresh_dirty_button()
+
+    def _set_screen_controls_enabled(self, enabled: bool) -> None:
+        for w in (self.ink_combo, self.lpi, self.angle, self.shape_combo, self.enable_am):
+            w.setEnabled(enabled)
+
+    def _load_ink_screen_into_ui(self) -> None:
+        color = self._selected_palette_color()
+        if color is None:
+            return
+        self._loading_ink_ui = True
+        self.lpi.blockSignals(True)
+        self.angle.blockSignals(True)
+        self.shape_combo.blockSignals(True)
+        self.enable_am.blockSignals(True)
+        self.lpi.setValue(color.lpi)
+        self.angle.setValue(color.angle_deg)
+        shape_idx = next((i for i, (_, s) in enumerate(_SHAPE_LABELS) if s == color.shape), 0)
+        self.shape_combo.setCurrentIndex(shape_idx)
+        self.enable_am.setChecked(color.am_enabled)
+        self.lpi.blockSignals(False)
+        self.angle.blockSignals(False)
+        self.shape_combo.blockSignals(False)
+        self.enable_am.blockSignals(False)
+        self._loading_ink_ui = False
+        self._refresh_cell_hint()
+
+    def _on_ink_combo_changed(self, _index: int = 0) -> None:
+        if self._loading_ink_ui:
+            return
+        self._load_ink_screen_into_ui()
+
+    def _on_ink_screen_edited(self, *_args) -> None:
+        if self._loading_ink_ui:
+            return
+        color = self._selected_palette_color()
+        if color is None:
+            return
+        color.lpi = float(self.lpi.value())
+        color.angle_deg = float(self.angle.value())
+        shape_i = self.shape_combo.currentIndex()
+        if 0 <= shape_i < len(_SHAPE_LABELS):
+            color.shape = _SHAPE_LABELS[shape_i][1]
+        color.am_enabled = self.enable_am.isChecked()
+        self._refresh_cell_hint()
+        self._refresh_dirty_button()
+
+    def _refresh_cell_hint(self) -> None:
+        color = self._selected_palette_color()
+        if color is None:
+            self.cell_hint.setText(f"No ink — doc {self._document_dpi:.0f} dpi")
+            return
+        cell = lpi_to_cell_px(color.lpi, self._document_dpi)
+        self.cell_hint.setText(f"cell ≈ {cell:.1f} px @ {self._document_dpi:.0f} dpi")
+
+    def _refresh_dirty_button(self, *_args) -> None:
+        if not hasattr(self, "apply_screen_btn"):
+            return
+        if not self._palette or not self._ink_order or self._cache.result is None:
+            self.apply_screen_btn.setObjectName("")
+            self.apply_screen_btn.style().unpolish(self.apply_screen_btn)
+            self.apply_screen_btn.style().polish(self.apply_screen_btn)
+            return
+        settings = self._settings_from_ui()
+        dirty = self._cache.dirty(settings, self._palette, self._ink_order)
+        name = "DirtyButton" if dirty != "none" else ""
+        if self.apply_screen_btn.objectName() != name:
+            self.apply_screen_btn.setObjectName(name)
+            self.apply_screen_btn.style().unpolish(self.apply_screen_btn)
+            self.apply_screen_btn.style().polish(self.apply_screen_btn)
 
     def _invalidate_cache(self) -> None:
         self._cache.clear()
         self.apply_doc_btn.setEnabled(False)
+        self._refresh_dirty_button()
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self.progress.setVisible(busy)
@@ -264,15 +454,15 @@ class JigsteeDialog(QDialog):
     def _on_progress(self, stage: str, pct: int) -> None:
         self.progress.setValue(pct)
         self.status.setText(f"{stage}… {pct}%")
-        self.zoom_label.setText(f"{self.preview.current_zoom_percent()}%")
+
+    def _on_zoom_changed(self, percent: int) -> None:
+        self.zoom_label.setText(f"{percent}%")
 
     def _zoom_fit(self) -> None:
         self.preview.zoom_fit()
-        self.zoom_label.setText(f"{self.preview.current_zoom_percent()}%")
 
     def _zoom_100(self) -> None:
         self.preview.zoom_100()
-        self.zoom_label.setText("100%")
 
     def _show_source_preview(self) -> None:
         if self._pixels is None:
@@ -288,12 +478,10 @@ class JigsteeDialog(QDialog):
             image = _pixels_to_qimage(small, sw, sh)
         self.preview.set_qimage(image, reset_zoom=True)
         self._showing_source = True
-        self.zoom_label.setText(f"{self.preview.current_zoom_percent()}%")
 
     def _show_result_preview(self, result: SeparationResult) -> None:
         self.preview.set_qimage(_result_to_qimage(result), reset_zoom=False)
         self._showing_source = False
-        self.zoom_label.setText(f"{self.preview.current_zoom_percent()}%")
 
     def _store_result(
         self,
@@ -304,6 +492,7 @@ class JigsteeDialog(QDialog):
         self._cache.store(result, pre_trap, settings, self._palette, self._ink_order)
         self._show_result_preview(result)
         self.apply_doc_btn.setEnabled(True)
+        self._refresh_dirty_button()
 
     def _reload_layer(self) -> None:
         try:
@@ -314,12 +503,16 @@ class JigsteeDialog(QDialog):
         self._pixels = info.pixels_rgba
         self._width = info.width
         self._height = info.height
+        self._document_dpi = info.dpi
         self._palette = []
         self._ink_order = []
         self._invalidate_cache()
         self.palette_list.set_palette([])
+        self._sync_ink_combo()
         self._show_source_preview()
-        self.status.setText(f"Loaded “{info.node_name}” — {info.width}×{info.height}")
+        self.status.setText(
+            f"Loaded “{info.node_name}” — {info.width}×{info.height} @ {info.dpi:.0f} dpi"
+        )
 
     def _on_mode_changed(self) -> None:
         manual = self.mode.currentIndex() == 1
@@ -352,14 +545,20 @@ class JigsteeDialog(QDialog):
             self.status.setText(f"Already sampled {rgb_to_hex(Rgb(r, g, b))}")
             return
         rgb = Rgb(r=r, g=g, b=b)
+        index = len(self._palette)
         color = PaletteColor(
             id=str(uuid.uuid4()),
             rgb=rgb,
-            label=f"Color {len(self._palette) + 1} ({rgb_to_hex(rgb)})",
+            label=f"Color {index + 1} ({rgb_to_hex(rgb)})",
+            lpi=DEFAULT_LPI,
+            angle_deg=default_angle_for_index(index),
+            shape="circle",
+            am_enabled=True,
         )
         self._palette.append(color)
         self._ink_order = sort_ink_order_by_luminance(self._palette)
         self.palette_list.set_palette(self._palette)
+        self._sync_ink_combo(prefer_id=color.id)
         self._invalidate_cache()
         self.status.setText(f"Sampled {rgb_to_hex(rgb)} ({len(self._palette)}/10)")
 
@@ -369,6 +568,7 @@ class JigsteeDialog(QDialog):
         self._palette = []
         self._ink_order = []
         self.palette_list.set_palette([])
+        self._sync_ink_combo()
         self._invalidate_cache()
         self.status.setText("Manual samples cleared.")
 
@@ -381,6 +581,7 @@ class JigsteeDialog(QDialog):
         self._palette = [c for c in self._palette if c.id not in ids]
         self._ink_order = sort_ink_order_by_luminance(self._palette)
         self.palette_list.set_palette(self._palette)
+        self._sync_ink_combo()
         self._invalidate_cache()
         self.status.setText(f"Removed — {len(self._palette)} colors left")
 
@@ -389,13 +590,17 @@ class JigsteeDialog(QDialog):
         if len(ids) < 2:
             return
         keeper = ids[0]
+        prefer_id: str | None = None
         merged = merge_palette_colors_keeping(self._palette, ids, keeper)
         if merged is None:
             self._palette = merge_palette_colors(self._palette, ids)
+            prefer_id = self._palette[-1].id if self._palette else None
         else:
-            self._palette, _ = merged
+            self._palette, kept = merged
+            prefer_id = kept.id
         self._ink_order = sort_ink_order_by_luminance(self._palette)
         self.palette_list.set_palette(self._palette)
+        self._sync_ink_combo(prefer_id=prefer_id)
         self._invalidate_cache()
 
     def _rename_selected(self) -> None:
@@ -411,6 +616,7 @@ class JigsteeDialog(QDialog):
             return
         color.label = text.strip()
         self.palette_list.set_palette(self._palette)
+        self._sync_ink_combo(prefer_id=color.id)
 
     def _calculate(self) -> None:
         if self._pixels is None:
@@ -443,6 +649,7 @@ class JigsteeDialog(QDialog):
                 self._palette = palette
                 self._ink_order = sort_ink_order_by_luminance(palette)
                 self.palette_list.set_palette(palette)
+                self._sync_ink_combo()
                 self._start_full_separate(settings)
             except Exception as exc:  # noqa: BLE001
                 self._on_worker_fail(str(exc))
@@ -461,6 +668,7 @@ class JigsteeDialog(QDialog):
         self._write_after_recompute = False
 
         if dirty == "none":
+            self._refresh_dirty_button()
             self.status.setText("Screen settings already applied — nothing to recompute.")
             return
 

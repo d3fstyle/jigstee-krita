@@ -16,7 +16,7 @@ from .color_math import (
 )
 from .halftone import should_halftone_ink, should_halftone_ink_batch
 from .ramp_thickness import edge_mask_from_thickness
-from .types import Rgb
+from .types import HalftoneShape, Rgb
 
 SOLID_DIST = 18.0
 BLEND_SOLID_EPS = 0.04
@@ -44,9 +44,10 @@ class AssignParams:
     alpha_threshold: int
     soft_alpha_cutoff: int
     solid_dist: float
-    frequency: float
-    angle_deg: float
     edge_max_width_px: float
+    cell_px: list[float]
+    angle_deg: list[float]
+    shape: list[HalftoneShape]
     am_enabled: list[bool] | None = None
 
 
@@ -66,6 +67,34 @@ def _am_enabled_array(am_enabled: list[bool] | None, k: int) -> np.ndarray:
     for i in range(min(k, len(am_enabled))):
         arr[i] = bool(am_enabled[i])
     return arr
+
+
+def _screen_for(params: AssignParams, ink: int) -> tuple[float, float, HalftoneShape]:
+    cell = params.cell_px[ink] if 0 <= ink < len(params.cell_px) else 12.0
+    angle = params.angle_deg[ink] if 0 <= ink < len(params.angle_deg) else 45.0
+    shape: HalftoneShape = params.shape[ink] if 0 <= ink < len(params.shape) else "circle"
+    return float(cell), float(angle), shape
+
+
+def _halftone_batch_by_ink(
+    xs: np.ndarray,
+    ys: np.ndarray,
+    coverage: np.ndarray,
+    ink_indices: np.ndarray,
+    params: AssignParams,
+) -> np.ndarray:
+    """AM hit per pixel using that pixel's ink screen params."""
+    out = np.zeros(coverage.shape[0], dtype=bool)
+    if coverage.size == 0:
+        return out
+    for ink in np.unique(ink_indices):
+        ink_i = int(ink)
+        sel = ink_indices == ink_i
+        cell, angle, shape = _screen_for(params, ink_i)
+        out[sel] = should_halftone_ink_batch(
+            xs[sel], ys[sel], coverage[sel], cell, angle, shape
+        )
+    return out
 
 
 def classify_into_maps_two_phase(
@@ -198,12 +227,12 @@ def classify_into_maps_two_phase(
         keep[snap] = cov[snap] >= 0.5
         am_pixels = ~snap
         if np.any(am_pixels):
-            hit = should_halftone_ink_batch(
+            hit = _halftone_batch_by_ink(
                 grid_x[soft_i[am_pixels]],
                 grid_y[soft_i[am_pixels]],
                 cov[am_pixels],
-                params.frequency,
-                params.angle_deg,
+                ink[am_pixels],
+                params,
             )
             keep[am_pixels] = hit
         labels[soft_i[keep]] = ink[keep]
@@ -220,12 +249,13 @@ def classify_into_maps_two_phase(
         chosen[snap] = np.where(t[snap] < 0.5, a_i[snap], b_i[snap])
         am_pixels = ~snap
         if np.any(am_pixels):
-            use_b = should_halftone_ink_batch(
+            # Screen of deposited ink (b_i) decides the blend threshold.
+            use_b = _halftone_batch_by_ink(
                 grid_x[blend_i[am_pixels]],
                 grid_y[blend_i[am_pixels]],
                 t[am_pixels],
-                params.frequency,
-                params.angle_deg,
+                b_i[am_pixels],
+                params,
             )
             sub = np.where(use_b, b_i[am_pixels], a_i[am_pixels])
             chosen[am_pixels] = sub
@@ -315,10 +345,9 @@ def classify_into_maps_two_phase_ref(
                 ink = int(idx_a[p])
                 if thin or not allow:
                     labels[p] = ink if cov >= 0.5 else -1
-                elif should_halftone_ink(x, y, cov, params.frequency, params.angle_deg):
-                    labels[p] = ink
                 else:
-                    labels[p] = -1
+                    cell, angle, shape = _screen_for(params, ink)
+                    labels[p] = ink if should_halftone_ink(x, y, cov, cell, angle, shape) else -1
                 continue
             thin = blend_edge[p] == 1
             a_i = int(idx_a[p])
@@ -328,4 +357,5 @@ def classify_into_maps_two_phase_ref(
             if thin or not allow:
                 labels[p] = a_i if t < 0.5 else b_i
             else:
-                labels[p] = b_i if should_halftone_ink(x, y, t, params.frequency, params.angle_deg) else a_i
+                cell, angle, shape = _screen_for(params, b_i)
+                labels[p] = b_i if should_halftone_ink(x, y, t, cell, angle, shape) else a_i

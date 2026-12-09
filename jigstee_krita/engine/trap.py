@@ -106,6 +106,29 @@ def dilate_ink_mask(
                 data[p] = 255
 
 
+def erode_mask(
+    data: np.ndarray,
+    width: int,
+    height: int,
+    radius: float,
+) -> None:
+    """Morphological erode via padded invert→dilate→invert (in-place).
+
+    Padding treats out-of-bounds as empty so solid full-frame masks still shrink
+    at the canvas border (needed for white-base choke).
+    """
+    if radius <= 0:
+        return
+    r = int(math.ceil(radius))
+    pw, ph = width + 2 * r, height + 2 * r
+    padded = np.zeros((ph, pw), dtype=np.uint8)
+    padded[r : r + height, r : r + width] = np.asarray(data, dtype=np.uint8).reshape(height, width)
+    inv = np.where(padded > 0, np.uint8(0), np.uint8(255)).reshape(-1)
+    dilate_ink_mask(inv, pw, ph, radius)
+    eroded = np.where(inv.reshape(ph, pw) > 0, np.uint8(0), np.uint8(255))
+    data[:] = eroded[r : r + height, r : r + width].reshape(-1)
+
+
 def _or_into(dst: np.ndarray, src: np.ndarray) -> None:
     dst[src > 0] = 255
 

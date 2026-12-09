@@ -13,8 +13,8 @@ from .color_math import color_distance
 from .density_mask import build_key_mask
 from .gap_fill import fill_uncovered_printable
 from .palette import extract_palette, sort_ink_order_by_luminance, sort_palette_by_hue
-from .trap import apply_stack_trapping
-from .types import InkLayer, PaletteColor, Rgb, SeparationResult, SeparationSettings
+from .trap import apply_stack_trapping, erode_mask
+from .types import InkLayer, PaletteColor, Rgb, SeparationResult, SeparationSettings, lpi_to_cell_px
 
 ProgressCb = Callable[[str, int], None]
 
@@ -162,9 +162,14 @@ def run_separation_with_cache(
     report("underbase", 2)
     alpha = flat[3::4]
     white[alpha > alpha_threshold] = 255
+    if settings.white_choke_px > 0:
+        erode_mask(white, width, height, settings.white_choke_px)
 
-    disabled = set(settings.am_disabled_color_ids)
-    am_enabled = [c.id not in disabled for c in ordered_palette]
+    dpi = settings.document_dpi
+    cell_px = [lpi_to_cell_px(c.lpi, dpi) for c in ordered_palette]
+    angles = [c.angle_deg for c in ordered_palette]
+    shapes = [c.shape for c in ordered_palette]
+    am_enabled = [c.am_enabled for c in ordered_palette]
 
     classify_into_maps_two_phase(
         pixels,
@@ -177,9 +182,10 @@ def run_separation_with_cache(
             alpha_threshold=alpha_threshold,
             soft_alpha_cutoff=soft_alpha_cutoff,
             solid_dist=solid_dist,
-            frequency=settings.frequency,
-            angle_deg=settings.angle_deg,
             edge_max_width_px=settings.edge_max_width_px,
+            cell_px=cell_px,
+            angle_deg=angles,
+            shape=shapes,
             am_enabled=am_enabled,
         ),
         progress=progress,

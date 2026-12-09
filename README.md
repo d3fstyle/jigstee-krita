@@ -6,13 +6,13 @@ It ports the [Jigstee](https://jigstee.d3fstyle.com) separation engine to NumPy,
 
 ## What it does
 
-1. Reads the **active paint layer** (U8 recommended).
+1. Reads the **active paint layer** (U8 recommended) and document **DPI**.
 2. Builds an **auto** or **manual** ink palette.
-3. Classifies pixels into ink plates, applies density / edge / screen settings, then **trap**.
-4. Caches the result in memory so you can tweak trap or screen knobs without always recomputing from scratch.
+3. Classifies pixels into ink plates with **per-ink** AM screen (LPI, angle, shape), edge/density logic, **white-base choke**, then **trap**.
+4. Caches the result so you can tweak trap or screen knobs without always recomputing from scratch.
 5. On **Apply to document**, creates a group `Jigstee Separation` with layers named `00_#rrggbb`, `01_#…`, … (least coverage on top; white base is `#ffffff`).
 
-Preview zoom (Fit ↔ 100%) is display-only. **Calculate always runs at full document resolution.**
+Preview zoom is display-only (**Fit** / **100%** buttons; mouse wheel up to **200%**). **Calculate always runs at full document resolution.**
 
 ![Jigstee dialog — preview, palette, and screen settings](docs/images/dialog-screenshot.png)
 
@@ -22,7 +22,7 @@ Preview zoom (Fit ↔ 100%) is display-only. **Calculate always runs at full doc
 2. Open **Tools → Scripts → Jigstee Color Separation…**
 3. Choose palette mode and tune settings (below).
 4. **Calculate** — full separation at document resolution; preview updates; result is cached.
-5. Tweak screen/trap knobs → **Apply screen settings** (reuses cache when possible).
+5. Tweak screen/trap knobs → **Apply screen settings** (reuses cache when possible; button turns amber when settings drifted).
 6. **Apply to document** — writes the `Jigstee Separation` group above the target layer.
 
 ### Palette
@@ -31,56 +31,80 @@ Preview zoom (Fit ↔ 100%) is display-only. **Calculate always runs at full doc
 |---------|----------------|
 | **Auto / Manual** | Auto extracts inks from the layer. Manual: click the preview to sample colors (max 10). |
 | **Max** | Cap on how many colors Auto will keep (1–10). |
-| **Merge** | Combine selected swatches into one ink. |
+| **Merge** | Combine selected swatches into one ink (inherits screen settings from the keeper / first ink). |
 | **Rename** | Label a selected swatch. |
 | **Remove** | Drop selected swatches (also <kbd>Delete</kbd>). |
 | **Clear picks** | Wipe the manual palette. |
 
-### Settings
+### Screen (per ink)
+
+Pick an ink in the combo, then tune that plate’s screen. New inks get staggered angles (`15° / 45° / 75° / 0° / 30° / 60°`…) to reduce moiré. Default LPI is 45; shape is Circle; AM is on.
 
 | Setting | What it does |
 |---------|----------------|
-| **Frequency** | AM halftone **cell size in pixels** (range 2–64). **Higher = larger cells = coarser / thicker dots.** Lower = finer, denser screen. *Note: the label is inverted vs print LPI — true “more frequency” would mean smaller dots; here the number is the cell size, not lines-per-inch.* |
-| **Angle°** | Screen angle for the AM grid (0–90°). Rotate to reduce moiré when stacking plates. |
+| **Ink** | Which palette color’s screen you are editing. |
+| **LPI** | Lines per inch. Converted with the document DPI: `cell_px = max(2, dpi / lpi)`. Higher LPI = finer screen. |
+| **Angle°** | Screen angle for that ink (0–90°). |
+| **Shape** | AM spot: Circle, Ellipse (~2:1), Square, Line, Diamond. |
+| **Enable AM** | When off, that ink prints solid coverage (no halftone). |
+
+A read-only hint shows the resulting cell size at the document DPI (e.g. `cell ≈ 6.7 px @ 300 dpi`).
+
+### Globals
+
+| Setting | What it does |
+|---------|----------------|
 | **Trap px** | Overlap between stacked inks (choke + dilate) so gaps don’t show when printing. `0` disables trap. Cheap to re-apply from cache when only this changes. |
-| **Edge max px** | Max stroke/edge thickness (px) treated as a hard edge for soft/blend zones. Thicker soft areas beyond this are handled differently in classify. |
+| **White choke px** | Erode the white underbase so it doesn’t show as a halo around the design when all plates are visible. `0` disables. Changing this requires a full re-separate (not trap-only). |
+| **Edge max px** | Max stroke/edge thickness (px) treated as a hard edge for soft/blend zones. |
 | **Solid dist** | Color-distance threshold: how close a pixel must be to a palette color (or a two-ink mix) to count as solid / valid blend vs “uncertain”. Higher = more forgiving matching. |
 | **Merge thr** | Auto palette: how aggressively nearby colors merge into one ink. Higher = fewer, broader colors. |
-| **Disable AM on selected inks** | When checked, selected palette inks skip AM halftone (print as solid coverage for those inks). |
 
 ### Actions
 
 | Button | What it does |
 |--------|----------------|
-| **Reload active layer** | Re-read the currently selected paint layer into the dialog. |
+| **Reload active layer** | Re-read the currently selected paint layer (captures document DPI). |
 | **Calculate** | Run the full pipeline; cache plates + preview. |
-| **Apply screen settings** | Recompute from cache (trap-only if only trap changed; full re-separate if classify/screen/palette knobs changed). |
+| **Apply screen settings** | Recompute from cache (trap-only if only trap changed; full re-separate if classify / screen / choke / palette changed). Turns **amber** when the UI has drifted from the cache. |
 | **Apply to document** | Write cached plates into the document. If the UI drifted from the cache, applies the delta first. |
 
-Preview **Fit** / **100%** only affect the dialog view — never the separation resolution.
+### Preview
+
+| Control | What it does |
+|---------|----------------|
+| **Fit** | Zoom to fit the preview pane (capped at 100%). |
+| **100%** | Zoom to 1:1. |
+| **Wheel** | Zoom between fit and **200%**; the percentage label updates live. |
+
+Preview controls never change separation resolution.
 
 ## How it works
 
 ```
-Active layer (BGRA → RGBA)
+Active layer (BGRA → RGBA) + document DPI
         │
         ▼
  Palette (auto extract or manual sample)
+   · per-ink LPI / angle / shape / AM
         │
         ▼
- Classify → cleanup → key density → gap fill
+ White underbase (+ optional choke)
         │
         ▼
- Stack trap  (+ optional AM / screen knobs)
+ Classify (AM screen per ink) → cleanup → key density → gap fill
+        │
+        ▼
+ Stack trap
         │
         ▼
  Cached plates → write group above target layer
 ```
 
 - **Engine:** pure NumPy pipeline under `jigstee_krita/engine/` (palette, assign, cleanup, halftone, trap, …).
-- **UI:** PyQt6 dialog (ships with Krita 6) under `jigstee_krita/ui/`.
+- **UI:** PyQt6 dialog (ships with Krita 6) under `jigstee_krita/ui/` — palette on top; Screen + Globals in two columns; actions below.
 - **Threading:** heavy work runs on a `QThread` so the UI stays responsive.
-- **Cache:** trap-only recompute when only `trap` changed; full re-separate when classify/screen/palette settings change.
+- **Cache:** trap-only recompute when only `trap_px` changed; full re-separate when classify / per-ink screen / white choke / palette / DPI change.
 
 Optional **Numba** accelerates chamfer distance and trap dilation. Without it, those stages stay correct but much slower on large images.
 
@@ -197,7 +221,7 @@ If NumPy is missing, the plugin shows a warning dialog instead of opening the UI
 - Group name: `Jigstee Separation` (placed above the target layer)
 - Layer names: `{ii}_#{rrggbb}` (lowercase hex), index `00` = top of stack
 - Stack order: ascending coverage (more paint toward the bottom)
-- White base layer uses `#ffffff`
+- White base layer uses `#ffffff` (optionally choked by **White choke px**)
 
 ## Development / tests
 
@@ -223,6 +247,7 @@ jigstee_krita/
 tests/
 scripts/
 docs/design.md
+docs/superpowers/specs/   # feature design notes
 ```
 
 Architecture notes: [docs/design.md](docs/design.md).
@@ -236,6 +261,8 @@ Architecture notes: [docs/design.md](docs/design.md).
 | Import / ABI errors on Windows | Reinstall NumPy/Numba with the same Python major.minor as Krita’s Scripter. |
 | Very slow Calculate | Install Numba into `pykrita`; first run pays a JIT compile cost. |
 | Flatpak can’t see packages | Install into the Flatpak resources `pykrita`, not only `~/.local/share/…`. |
+| White halo around design | Raise **White choke px** (≈1–2 at 300 dpi) and **Apply screen settings**. |
+| Moiré between plates | Give each ink a different **Angle°** (defaults are already staggered) and/or vary **LPI** / **Shape**. |
 
 ## License
 

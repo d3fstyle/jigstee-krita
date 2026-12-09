@@ -9,7 +9,7 @@ import numpy as np
 
 from jigstee_krita.engine import assign, ramp_thickness, trap
 from jigstee_krita.engine.pipeline import run_separation_with_cache
-from jigstee_krita.engine.types import DEFAULT_SETTINGS, PaletteColor, Rgb, SeparationSettings
+from jigstee_krita.engine.types import DEFAULT_SETTINGS, PaletteColor, Rgb, SeparationSettings, lpi_to_cell_px
 
 
 def make_image(w: int, h: int, k: int = 4) -> tuple[np.ndarray, list[PaletteColor], list[str]]:
@@ -35,7 +35,7 @@ def main() -> None:
         print("numba: MISSING (chamfer/dilate will be slow)")
 
     settings = SeparationSettings(
-        **{**DEFAULT_SETTINGS.__dict__, "am_disabled_color_ids": [], "trap_px": 1, "frequency": 12}
+        **{**DEFAULT_SETTINGS.__dict__, "trap_px": 1, "white_choke_px": 1, "document_dpi": 300}
     )
 
     for w, h in ((512, 512), (1024, 1024), (2048, 2048)):
@@ -46,6 +46,7 @@ def main() -> None:
 
         labels = np.full(w * h, -1, dtype=np.int16)
         uncertain = np.zeros(w * h, dtype=np.uint8)
+        cells = [lpi_to_cell_px(c.lpi, settings.document_dpi) for c in palette]
         t0 = time.perf_counter()
         assign.classify_into_maps_two_phase(
             flat,
@@ -58,9 +59,10 @@ def main() -> None:
                 alpha_threshold=settings.alpha_threshold,
                 soft_alpha_cutoff=settings.soft_alpha_cutoff,
                 solid_dist=settings.solid_dist,
-                frequency=settings.frequency,
-                angle_deg=settings.angle_deg,
                 edge_max_width_px=settings.edge_max_width_px,
+                cell_px=cells,
+                angle_deg=[c.angle_deg for c in palette],
+                shape=[c.shape for c in palette],
                 am_enabled=[True] * len(rgbs),
             ),
         )

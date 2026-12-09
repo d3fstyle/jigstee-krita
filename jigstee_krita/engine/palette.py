@@ -17,7 +17,7 @@ from .color_math import (
     rgb_to_hex,
     rgb_to_hsl,
 )
-from .types import PaletteColor, Rgb
+from .types import DEFAULT_LPI, PaletteColor, Rgb, default_angle_for_index
 
 MAX_PALETTE_COLORS = 10
 PALETTE_SOLID_MIN_ALPHA = 250
@@ -114,9 +114,20 @@ def extract_palette(
                 id=_make_id(),
                 rgb=rgb,
                 label="Black" if is_near_black(rgb) else f"Color {index + 1} ({rgb_to_hex(rgb)})",
+                lpi=DEFAULT_LPI,
+                angle_deg=default_angle_for_index(index),
+                shape="circle",
+                am_enabled=True,
             )
         )
-    return sort_palette_by_hue(palette)
+    return apply_staggered_screen_angles(sort_palette_by_hue(palette))
+
+
+def apply_staggered_screen_angles(palette: list[PaletteColor]) -> list[PaletteColor]:
+    """Re-assign default staggered angles by palette index (preserves LPI/shape/AM)."""
+    for index, color in enumerate(palette):
+        color.angle_deg = default_angle_for_index(index)
+    return palette
 
 
 def sort_palette_by_hue(palette: list[PaletteColor]) -> list[PaletteColor]:
@@ -162,10 +173,15 @@ def merge_palette_colors(palette: list[PaletteColor], ids_to_merge: list[str]) -
         g=round(sum(c.rgb.g for c in to_merge) / n),
         b=round(sum(c.rgb.b for c in to_merge) / n),
     )
+    donor = to_merge[0]
     merged = PaletteColor(
         id=_make_id(),
         rgb=rgb,
         label="Black" if is_near_black(rgb) else f"Merged ({rgb_to_hex(rgb)})",
+        lpi=donor.lpi,
+        angle_deg=donor.angle_deg,
+        shape=donor.shape,
+        am_enabled=donor.am_enabled,
     )
     return sort_palette_by_hue([*rest, merged])
 
@@ -185,5 +201,13 @@ def merge_palette_colors_keeping(
     keeper = next((c for c in to_merge if c.id == keeper_id), None)
     if keeper is None:
         return None
-    merged = PaletteColor(id=_make_id(), rgb=Rgb(r=keeper.rgb.r, g=keeper.rgb.g, b=keeper.rgb.b), label=keeper.label)
+    merged = PaletteColor(
+        id=_make_id(),
+        rgb=Rgb(r=keeper.rgb.r, g=keeper.rgb.g, b=keeper.rgb.b),
+        label=keeper.label,
+        lpi=keeper.lpi,
+        angle_deg=keeper.angle_deg,
+        shape=keeper.shape,
+        am_enabled=keeper.am_enabled,
+    )
     return sort_palette_by_hue([*rest, merged]), merged

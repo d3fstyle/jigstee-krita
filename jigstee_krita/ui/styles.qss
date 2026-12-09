@@ -32,7 +32,7 @@ QDialog#JigsteeDialog QPushButton {
     background: #2a3038;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
-    padding: 8px 14px;
+    padding: 6px 12px;
     color: #f0f2f5;
     font-weight: 500;
 }
@@ -49,6 +49,17 @@ QDialog#JigsteeDialog QPushButton#PrimaryButton {
 
 QDialog#JigsteeDialog QPushButton#PrimaryButton:hover {
     background: #e4ecd6;
+}
+
+QDialog#JigsteeDialog QPushButton#DirtyButton {
+    background: #c9853a;
+    color: #1a140c;
+    border: none;
+    font-weight: 600;
+}
+
+QDialog#JigsteeDialog QPushButton#DirtyButton:hover {
+    background: #d99448;
 }
 
 QDialog#JigsteeDialog QPushButton:disabled {
@@ -83,7 +94,7 @@ QDialog#JigsteeDialog QListWidget {
 }
 
 QDialog#JigsteeDialog QListWidget::item {
-    padding: 6px;
+    padding: 4px;
     border-radius: 6px;
 }
 
@@ -112,7 +123,7 @@ QDialog#JigsteeDialog QLineEdit {
     background: #22262c;
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 6px;
-    padding: 4px 8px;
+    padding: 2px 6px;
     color: #e8eaed;
 }
 

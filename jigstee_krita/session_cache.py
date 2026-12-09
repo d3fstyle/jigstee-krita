@@ -20,13 +20,19 @@ def palette_fingerprint(palette: list[PaletteColor], ink_order: list[str]) -> st
             parts.append(f"{ink_id}:missing")
             continue
         rgb = color.rgb
-        parts.append(f"{ink_id}:{rgb.r},{rgb.g},{rgb.b}")
+        parts.append(
+            f"{ink_id}:{rgb.r},{rgb.g},{rgb.b}"
+            f"|lpi={color.lpi}|ang={color.angle_deg}|sh={color.shape}|am={int(color.am_enabled)}"
+        )
     # Include any palette members not in ink_order so merges/removes invalidate.
     extras = sorted(c.id for c in palette if c.id not in set(ink_order))
     for ink_id in extras:
         color = by_id[ink_id]
         rgb = color.rgb
-        parts.append(f"extra:{ink_id}:{rgb.r},{rgb.g},{rgb.b}")
+        parts.append(
+            f"extra:{ink_id}:{rgb.r},{rgb.g},{rgb.b}"
+            f"|lpi={color.lpi}|ang={color.angle_deg}|sh={color.shape}|am={int(color.am_enabled)}"
+        )
     return "|".join(parts)
 
 
@@ -35,11 +41,11 @@ def classify_fingerprint(
     palette: list[PaletteColor],
     ink_order: list[str],
 ) -> str:
-    am = ",".join(sorted(settings.am_disabled_color_ids))
     return (
-        f"f={settings.frequency}|a={settings.angle_deg}|e={settings.edge_max_width_px}|"
-        f"s={settings.solid_dist}|soft={settings.soft_alpha_cutoff}|alpha={settings.alpha_threshold}|"
-        f"dens={settings.ink_density_threshold}|am={am}|pal={palette_fingerprint(palette, ink_order)}"
+        f"e={settings.edge_max_width_px}|s={settings.solid_dist}|"
+        f"soft={settings.soft_alpha_cutoff}|alpha={settings.alpha_threshold}|"
+        f"dens={settings.ink_density_threshold}|choke={settings.white_choke_px}|"
+        f"dpi={settings.document_dpi}|pal={palette_fingerprint(palette, ink_order)}"
     )
 
 

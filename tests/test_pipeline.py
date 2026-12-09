@@ -6,20 +6,7 @@ from jigstee_krita.krita_io import coverage_sorted_plates, layer_name_for_plate
 
 
 def _settings(**kwargs) -> SeparationSettings:
-    base = DEFAULT_SETTINGS
-    data = {
-        "frequency": base.frequency,
-        "angle_deg": base.angle_deg,
-        "trap_px": base.trap_px,
-        "alpha_threshold": base.alpha_threshold,
-        "merge_threshold": base.merge_threshold,
-        "max_colors": base.max_colors,
-        "edge_max_width_px": base.edge_max_width_px,
-        "solid_dist": base.solid_dist,
-        "soft_alpha_cutoff": base.soft_alpha_cutoff,
-        "ink_density_threshold": base.ink_density_threshold,
-        "am_disabled_color_ids": list(base.am_disabled_color_ids),
-    }
+    data = {**DEFAULT_SETTINGS.__dict__}
     data.update(kwargs)
     return SeparationSettings(**data)
 
@@ -37,8 +24,8 @@ def test_solid_masks_and_white_base():
             pixels[i + 3] = 255
 
     palette = [
-        PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red"),
-        PaletteColor(id="black", rgb=Rgb(30, 30, 30), label="Black"),
+        PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red", lpi=45),
+        PaletteColor(id="black", rgb=Rgb(30, 30, 30), label="Black", lpi=45),
     ]
     result = run_separation(
         pixels,
@@ -46,7 +33,7 @@ def test_solid_masks_and_white_base():
         h,
         palette,
         ["red", "black"],
-        _settings(trap_px=1, frequency=8),
+        _settings(trap_px=1, white_choke_px=0, document_dpi=300),
     )
     assert result.layers[0].kind == "white-base"
     assert len(result.layers) == 3
@@ -54,6 +41,28 @@ def test_solid_masks_and_white_base():
     assert int(np.min(result.layers[0].data)) == 255
     assert int(result.layers[1].data[0]) == 255
     assert int(result.layers[2].data[4]) == 255
+
+
+def test_white_choke_shrinks_underbase():
+    w = h = 16
+    pixels = np.zeros(w * h * 4, dtype=np.uint8)
+    for y in range(h):
+        for x in range(w):
+            i = (y * w + x) * 4
+            pixels[i : i + 3] = (220, 30, 30)
+            pixels[i + 3] = 255
+    palette = [PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red")]
+    no_choke = run_separation(
+        pixels, w, h, palette, ["red"], _settings(trap_px=0, white_choke_px=0)
+    )
+    choked = run_separation(
+        pixels, w, h, palette, ["red"], _settings(trap_px=0, white_choke_px=2)
+    )
+    white0 = int(np.count_nonzero(no_choke.layers[0].data))
+    white1 = int(np.count_nonzero(choked.layers[0].data))
+    assert white0 == w * h
+    assert white1 < white0
+    assert white1 > 0
 
 
 def test_soft_alpha_halftone_binary():
@@ -64,14 +73,14 @@ def test_soft_alpha_halftone_binary():
             i = (y * w + x) * 4
             pixels[i : i + 3] = (220, 30, 30)
             pixels[i + 3] = int(round((x / (w - 1)) * 255))
-    palette = [PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red")]
+    palette = [PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red", lpi=37.5)]
     result = run_separation(
         pixels,
         w,
         h,
         palette,
         ["red"],
-        _settings(trap_px=0, frequency=8, angle_deg=0),
+        _settings(trap_px=0, white_choke_px=0, document_dpi=300),
     )
     ink = result.layers[1].data
     opaque = int(np.count_nonzero(ink == 255))

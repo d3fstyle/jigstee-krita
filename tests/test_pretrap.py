@@ -6,7 +6,6 @@ from jigstee_krita.engine.types import DEFAULT_SETTINGS, PaletteColor, Rgb, Sepa
 
 def _settings(**kwargs) -> SeparationSettings:
     data = {**DEFAULT_SETTINGS.__dict__}
-    data["am_disabled_color_ids"] = list(DEFAULT_SETTINGS.am_disabled_color_ids)
     data.update(kwargs)
     return SeparationSettings(**data)
 
@@ -24,15 +23,15 @@ def test_finish_from_pre_trap_matches_full_run_with_new_trap():
             pixels[i + 3] = 255
 
     palette = [
-        PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red"),
-        PaletteColor(id="black", rgb=Rgb(30, 30, 30), label="Black"),
+        PaletteColor(id="red", rgb=Rgb(220, 30, 30), label="Red", lpi=45),
+        PaletteColor(id="black", rgb=Rgb(30, 30, 30), label="Black", lpi=45),
     ]
-    base = _settings(trap_px=0, frequency=8)
+    base = _settings(trap_px=0, white_choke_px=0, document_dpi=300)
     result0, pre = run_separation_with_cache(pixels, w, h, palette, ["red", "black"], base)
     assert pre is not None
     assert len(result0.layers) == 3
 
-    trapped = _settings(trap_px=2, frequency=8)
+    trapped = _settings(trap_px=2, white_choke_px=0, document_dpi=300)
     from_cache = finish_from_pre_trap(pre, trapped.trap_px)
     full, _ = run_separation_with_cache(pixels, w, h, palette, ["red", "black"], trapped)
 

@@ -19,10 +19,13 @@ from ..engine.types import PaletteColor
 
 
 class ZoomPreview(QGraphicsView):
-    """Scrollable preview with wheel zoom clamped between fit and 100%."""
+    """Scrollable preview with wheel zoom clamped between fit and 200%."""
 
     # Image-pixel coordinates in the currently displayed pixmap.
     pixel_picked = pyqtSignal(int, int)
+    zoom_changed = pyqtSignal(int)  # percent, e.g. 100
+
+    _MAX_SCALE = 2.0  # 200%
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -94,6 +97,7 @@ class ZoomPreview(QGraphicsView):
             self.scale(1.0, 1.0)
             self._fit_scale = 1.0
         self._user_scale = self.transform().m11()
+        self._emit_zoom()
 
     def zoom_100(self) -> None:
         if self._pixmap_item is None:
@@ -104,13 +108,17 @@ class ZoomPreview(QGraphicsView):
     def current_zoom_percent(self) -> int:
         return int(round(self.transform().m11() * 100))
 
+    def _emit_zoom(self) -> None:
+        self.zoom_changed.emit(self.current_zoom_percent())
+
     def _apply_scale(self, scale: float) -> None:
         lo = min(self._fit_scale, 1.0)
-        hi = 1.0
+        hi = self._MAX_SCALE
         scale = max(lo, min(hi, scale))
         self.resetTransform()
         self.scale(scale, scale)
         self._user_scale = scale
+        self._emit_zoom()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
         if self._pixmap_item is None:

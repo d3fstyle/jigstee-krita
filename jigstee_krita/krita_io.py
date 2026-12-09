@@ -21,6 +21,7 @@ class TargetLayerInfo:
     height: int
     pixels_rgba: np.ndarray  # uint8 flat length w*h*4
     node_name: str
+    dpi: float = 300.0
 
 
 def _require_krita():
@@ -62,11 +63,21 @@ def read_active_paint_layer() -> TargetLayerInfo:
     rgba[..., 1] = bgra[..., 1]
     rgba[..., 2] = bgra[..., 0]
     rgba[..., 3] = bgra[..., 3]
+
+    dpi = 300.0
+    try:
+        resolution = float(doc.resolution())
+        if resolution > 0:
+            dpi = resolution
+    except Exception:  # noqa: BLE001
+        dpi = 300.0
+
     return TargetLayerInfo(
         width=width,
         height=height,
         pixels_rgba=rgba.reshape(-1),
         node_name=node.name(),
+        dpi=dpi,
     )
 
 
