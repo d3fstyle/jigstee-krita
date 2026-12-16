@@ -10,6 +10,7 @@ import numpy as np
 from .assign import AssignParams, classify_into_maps_two_phase
 from .cleanup import labels_to_ink_masks, majority_clean_uncertain
 from .color_math import color_distance
+from .custom_shape import try_load_svg_stamp
 from .density_mask import build_key_mask
 from .gap_fill import fill_uncovered_printable
 from .palette import extract_palette, sort_ink_order_by_luminance, sort_palette_by_hue
@@ -170,6 +171,15 @@ def run_separation_with_cache(
     angles = [c.angle_deg for c in ordered_palette]
     shapes = [c.shape for c in ordered_palette]
     am_enabled = [c.am_enabled for c in ordered_palette]
+    custom_stamp: list[np.ndarray | None] = []
+    rotation_jitter: list[float] = []
+    for color in ordered_palette:
+        stamp = None
+        if color.shape == "custom":
+            stamp = try_load_svg_stamp(color.custom_shape_path)
+        custom_stamp.append(stamp)
+        jitter = float(color.rotation_jitter_deg) if color.shape == "custom" else 0.0
+        rotation_jitter.append(max(0.0, min(180.0, jitter)))
 
     classify_into_maps_two_phase(
         pixels,
@@ -187,6 +197,8 @@ def run_separation_with_cache(
             angle_deg=angles,
             shape=shapes,
             am_enabled=am_enabled,
+            custom_stamp=custom_stamp,
+            rotation_jitter_deg=rotation_jitter,
         ),
         progress=progress,
     )

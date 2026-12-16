@@ -52,6 +52,34 @@ def test_diff_classify_when_shape_changes():
     assert diff_settings(applied, palette_fingerprint(pal, order), applied, other, order) == "classify"
 
 
+def test_diff_classify_when_custom_jitter_changes():
+    pal = [
+        PaletteColor(
+            id="a",
+            rgb=Rgb(200, 30, 30),
+            label="Red",
+            shape="custom",
+            custom_shape_path="/tmp/heart.svg",
+            rotation_jitter_deg=0,
+        ),
+        PaletteColor(id="b", rgb=Rgb(30, 30, 30), label="Black"),
+    ]
+    order = ["a", "b"]
+    applied = _settings()
+    other = [
+        PaletteColor(
+            id="a",
+            rgb=Rgb(200, 30, 30),
+            label="Red",
+            shape="custom",
+            custom_shape_path="/tmp/heart.svg",
+            rotation_jitter_deg=45,
+        ),
+        PaletteColor(id="b", rgb=Rgb(30, 30, 30), label="Black"),
+    ]
+    assert diff_settings(applied, palette_fingerprint(pal, order), applied, other, order) == "classify"
+
+
 def test_diff_classify_when_choke_changes():
     pal = _palette()
     order = ["a", "b"]

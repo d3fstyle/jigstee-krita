@@ -3,12 +3,36 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from .engine.pipeline import PreTrapState
 from .engine.types import PaletteColor, SeparationResult, SeparationSettings
 
 DirtyKind = Literal["none", "trap_only", "classify"]
+
+
+def _custom_shape_fp(color: PaletteColor) -> str:
+    """Path + file identity so edits on disk invalidate classify cache."""
+    path = color.custom_shape_path or ""
+    jitter = float(color.rotation_jitter_deg)
+    if not path:
+        return f"svg=|jit={jitter}"
+    try:
+        st = Path(path).stat()
+        ident = f"{st.st_mtime_ns}:{st.st_size}"
+    except OSError:
+        ident = "missing"
+    return f"svg={path}:{ident}|jit={jitter}"
+
+
+def _ink_screen_fp(color: PaletteColor) -> str:
+    rgb = color.rgb
+    return (
+        f"{rgb.r},{rgb.g},{rgb.b}"
+        f"|lpi={color.lpi}|ang={color.angle_deg}|sh={color.shape}|am={int(color.am_enabled)}"
+        f"|{_custom_shape_fp(color)}"
+    )
 
 
 def palette_fingerprint(palette: list[PaletteColor], ink_order: list[str]) -> str:
@@ -19,20 +43,12 @@ def palette_fingerprint(palette: list[PaletteColor], ink_order: list[str]) -> st
         if color is None:
             parts.append(f"{ink_id}:missing")
             continue
-        rgb = color.rgb
-        parts.append(
-            f"{ink_id}:{rgb.r},{rgb.g},{rgb.b}"
-            f"|lpi={color.lpi}|ang={color.angle_deg}|sh={color.shape}|am={int(color.am_enabled)}"
-        )
+        parts.append(f"{ink_id}:{_ink_screen_fp(color)}")
     # Include any palette members not in ink_order so merges/removes invalidate.
     extras = sorted(c.id for c in palette if c.id not in set(ink_order))
     for ink_id in extras:
         color = by_id[ink_id]
-        rgb = color.rgb
-        parts.append(
-            f"extra:{ink_id}:{rgb.r},{rgb.g},{rgb.b}"
-            f"|lpi={color.lpi}|ang={color.angle_deg}|sh={color.shape}|am={int(color.am_enabled)}"
-        )
+        parts.append(f"extra:{ink_id}:{_ink_screen_fp(color)}")
     return "|".join(parts)
 
 

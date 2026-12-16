@@ -49,6 +49,8 @@ class AssignParams:
     angle_deg: list[float]
     shape: list[HalftoneShape]
     am_enabled: list[bool] | None = None
+    custom_stamp: list[np.ndarray | None] | None = None
+    rotation_jitter_deg: list[float] | None = None
 
 
 ProgressCb = Callable[[str, int], None]
@@ -69,11 +71,19 @@ def _am_enabled_array(am_enabled: list[bool] | None, k: int) -> np.ndarray:
     return arr
 
 
-def _screen_for(params: AssignParams, ink: int) -> tuple[float, float, HalftoneShape]:
+def _screen_for(
+    params: AssignParams, ink: int
+) -> tuple[float, float, HalftoneShape, np.ndarray | None, float]:
     cell = params.cell_px[ink] if 0 <= ink < len(params.cell_px) else 12.0
     angle = params.angle_deg[ink] if 0 <= ink < len(params.angle_deg) else 45.0
     shape: HalftoneShape = params.shape[ink] if 0 <= ink < len(params.shape) else "circle"
-    return float(cell), float(angle), shape
+    stamp: np.ndarray | None = None
+    if params.custom_stamp is not None and 0 <= ink < len(params.custom_stamp):
+        stamp = params.custom_stamp[ink]
+    jitter = 0.0
+    if params.rotation_jitter_deg is not None and 0 <= ink < len(params.rotation_jitter_deg):
+        jitter = float(params.rotation_jitter_deg[ink])
+    return float(cell), float(angle), shape, stamp, jitter
 
 
 def _halftone_batch_by_ink(
@@ -90,9 +100,16 @@ def _halftone_batch_by_ink(
     for ink in np.unique(ink_indices):
         ink_i = int(ink)
         sel = ink_indices == ink_i
-        cell, angle, shape = _screen_for(params, ink_i)
+        cell, angle, shape, stamp, jitter = _screen_for(params, ink_i)
         out[sel] = should_halftone_ink_batch(
-            xs[sel], ys[sel], coverage[sel], cell, angle, shape
+            xs[sel],
+            ys[sel],
+            coverage[sel],
+            cell,
+            angle,
+            shape,
+            stamp=stamp,
+            rotation_jitter_deg=jitter,
         )
     return out
 
@@ -346,8 +363,11 @@ def classify_into_maps_two_phase_ref(
                 if thin or not allow:
                     labels[p] = ink if cov >= 0.5 else -1
                 else:
-                    cell, angle, shape = _screen_for(params, ink)
-                    labels[p] = ink if should_halftone_ink(x, y, cov, cell, angle, shape) else -1
+                    cell, angle, shape, stamp, jitter = _screen_for(params, ink)
+                    hit = should_halftone_ink(
+                        x, y, cov, cell, angle, shape, stamp=stamp, rotation_jitter_deg=jitter
+                    )
+                    labels[p] = ink if hit else -1
                 continue
             thin = blend_edge[p] == 1
             a_i = int(idx_a[p])
@@ -357,5 +377,8 @@ def classify_into_maps_two_phase_ref(
             if thin or not allow:
                 labels[p] = a_i if t < 0.5 else b_i
             else:
-                cell, angle, shape = _screen_for(params, b_i)
-                labels[p] = b_i if should_halftone_ink(x, y, t, cell, angle, shape) else a_i
+                cell, angle, shape, stamp, jitter = _screen_for(params, b_i)
+                hit = should_halftone_ink(
+                    x, y, t, cell, angle, shape, stamp=stamp, rotation_jitter_deg=jitter
+                )
+                labels[p] = b_i if hit else a_i

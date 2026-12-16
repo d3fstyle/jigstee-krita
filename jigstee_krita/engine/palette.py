@@ -182,6 +182,8 @@ def merge_palette_colors(palette: list[PaletteColor], ids_to_merge: list[str]) -
         angle_deg=donor.angle_deg,
         shape=donor.shape,
         am_enabled=donor.am_enabled,
+        custom_shape_path=donor.custom_shape_path,
+        rotation_jitter_deg=donor.rotation_jitter_deg,
     )
     return sort_palette_by_hue([*rest, merged])
 
@@ -209,5 +211,7 @@ def merge_palette_colors_keeping(
         angle_deg=keeper.angle_deg,
         shape=keeper.shape,
         am_enabled=keeper.am_enabled,
+        custom_shape_path=keeper.custom_shape_path,
+        rotation_jitter_deg=keeper.rotation_jitter_deg,
     )
     return sort_palette_by_hue([*rest, merged]), merged

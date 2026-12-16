@@ -13,7 +13,7 @@ class Rgb:
     b: int
 
 
-HalftoneShape = Literal["circle", "ellipse", "square", "line", "diamond"]
+HalftoneShape = Literal["circle", "ellipse", "square", "line", "diamond", "custom"]
 
 DEFAULT_SCREEN_ANGLES: tuple[float, ...] = (15.0, 45.0, 75.0, 0.0, 30.0, 60.0)
 DEFAULT_LPI = 45.0
@@ -41,6 +41,8 @@ class PaletteColor:
     angle_deg: float = 45.0
     shape: HalftoneShape = "circle"
     am_enabled: bool = True
+    custom_shape_path: str | None = None
+    rotation_jitter_deg: float = 0.0
 
 
 PaletteMode = Literal["auto", "manual"]

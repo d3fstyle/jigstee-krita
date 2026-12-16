@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -27,6 +28,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..engine.color_math import rgb_to_hex
+from ..engine.custom_shape import CustomShapeError, load_svg_stamp
 from ..engine.mask_utils import composite_masks_to_rgba, display_size, downsample_mask, rgba_to_qimage_bgra
 from ..engine.palette import merge_palette_colors, merge_palette_colors_keeping
 from ..engine.pipeline import PreTrapState, sort_ink_order_by_luminance
@@ -55,6 +57,7 @@ _SHAPE_LABELS: list[tuple[str, HalftoneShape]] = [
     ("Square", "square"),
     ("Line", "line"),
     ("Diamond", "diamond"),
+    ("Custom", "custom"),
 ]
 
 
@@ -231,6 +234,23 @@ class JigsteeDialog(QDialog):
         for label, _shape in _SHAPE_LABELS:
             self.shape_combo.addItem(label)
         self.shape_combo.currentIndexChanged.connect(self._on_ink_screen_edited)
+        self.custom_shape_row = QWidget()
+        custom_row = QHBoxLayout(self.custom_shape_row)
+        custom_row.setContentsMargins(0, 0, 0, 0)
+        custom_row.setSpacing(6)
+        self.custom_browse_btn = QPushButton("Browse…")
+        self.custom_browse_btn.clicked.connect(self._browse_custom_shape)
+        self.custom_shape_label = QLabel("No SVG")
+        self.custom_shape_label.setObjectName("SubtitleLabel")
+        self.custom_shape_label.setWordWrap(True)
+        custom_row.addWidget(self.custom_browse_btn)
+        custom_row.addWidget(self.custom_shape_label, stretch=1)
+        self.rotation_jitter = QDoubleSpinBox()
+        self.rotation_jitter.setRange(0, 180)
+        self.rotation_jitter.setDecimals(0)
+        self.rotation_jitter.setValue(0)
+        self.rotation_jitter.setSuffix("°")
+        self.rotation_jitter.valueChanged.connect(self._on_ink_screen_edited)
         self.enable_am = QCheckBox("Enable AM")
         self.enable_am.setChecked(True)
         self.enable_am.toggled.connect(self._on_ink_screen_edited)
@@ -240,8 +260,11 @@ class JigsteeDialog(QDialog):
         screen_form.addRow("LPI", self.lpi)
         screen_form.addRow("Angle°", self.angle)
         screen_form.addRow("Shape", self.shape_combo)
+        screen_form.addRow("SVG", self.custom_shape_row)
+        screen_form.addRow("Rot. jitter", self.rotation_jitter)
         screen_form.addRow(self.enable_am)
         screen_form.addRow(self.cell_hint)
+        self._update_custom_shape_controls_visibility()
         settings_row.addWidget(screen_card, stretch=1)
 
         settings_card = QFrame()
@@ -368,8 +391,69 @@ class JigsteeDialog(QDialog):
         self._refresh_dirty_button()
 
     def _set_screen_controls_enabled(self, enabled: bool) -> None:
-        for w in (self.ink_combo, self.lpi, self.angle, self.shape_combo, self.enable_am):
+        for w in (
+            self.ink_combo,
+            self.lpi,
+            self.angle,
+            self.shape_combo,
+            self.enable_am,
+            self.custom_browse_btn,
+            self.rotation_jitter,
+        ):
             w.setEnabled(enabled)
+        if enabled:
+            self._update_custom_shape_controls_visibility()
+
+    def _is_custom_shape_selected(self) -> bool:
+        shape_i = self.shape_combo.currentIndex()
+        if 0 <= shape_i < len(_SHAPE_LABELS):
+            return _SHAPE_LABELS[shape_i][1] == "custom"
+        return False
+
+    def _update_custom_shape_controls_visibility(self) -> None:
+        custom = self._is_custom_shape_selected()
+        self.custom_shape_row.setVisible(custom)
+        self.rotation_jitter.setVisible(custom)
+        form = self.custom_shape_row.parentWidget()
+        # Hide QFormLayout labels with the fields when possible (Qt 6.4+).
+        if form is not None:
+            layout = form.layout()
+            if isinstance(layout, QFormLayout) and hasattr(layout, "setRowVisible"):
+                layout.setRowVisible(self.custom_shape_row, custom)
+                layout.setRowVisible(self.rotation_jitter, custom)
+        self.custom_browse_btn.setEnabled(custom and self.shape_combo.isEnabled())
+        self.rotation_jitter.setEnabled(custom and self.shape_combo.isEnabled())
+
+    def _set_custom_shape_label(self, path: str | None) -> None:
+        if not path:
+            self.custom_shape_label.setText("No SVG")
+            self.custom_shape_label.setToolTip("")
+            return
+        name = Path(path).name
+        self.custom_shape_label.setText(name)
+        self.custom_shape_label.setToolTip(path)
+
+    def _browse_custom_shape(self) -> None:
+        color = self._selected_palette_color()
+        if color is None:
+            return
+        start = color.custom_shape_path or ""
+        path, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Choose custom halftone SVG",
+            start,
+            "SVG files (*.svg);;All files (*)",
+        )
+        if not path:
+            return
+        try:
+            load_svg_stamp(path)
+        except CustomShapeError as exc:
+            QMessageBox.warning(self, "Jigstee", str(exc))
+            return
+        color.custom_shape_path = path
+        self._set_custom_shape_label(path)
+        self._refresh_dirty_button()
 
     def _load_ink_screen_into_ui(self) -> None:
         color = self._selected_palette_color()
@@ -379,17 +463,22 @@ class JigsteeDialog(QDialog):
         self.lpi.blockSignals(True)
         self.angle.blockSignals(True)
         self.shape_combo.blockSignals(True)
+        self.rotation_jitter.blockSignals(True)
         self.enable_am.blockSignals(True)
         self.lpi.setValue(color.lpi)
         self.angle.setValue(color.angle_deg)
         shape_idx = next((i for i, (_, s) in enumerate(_SHAPE_LABELS) if s == color.shape), 0)
         self.shape_combo.setCurrentIndex(shape_idx)
+        self.rotation_jitter.setValue(color.rotation_jitter_deg)
         self.enable_am.setChecked(color.am_enabled)
+        self._set_custom_shape_label(color.custom_shape_path)
         self.lpi.blockSignals(False)
         self.angle.blockSignals(False)
         self.shape_combo.blockSignals(False)
+        self.rotation_jitter.blockSignals(False)
         self.enable_am.blockSignals(False)
         self._loading_ink_ui = False
+        self._update_custom_shape_controls_visibility()
         self._refresh_cell_hint()
 
     def _on_ink_combo_changed(self, _index: int = 0) -> None:
@@ -408,9 +497,24 @@ class JigsteeDialog(QDialog):
         shape_i = self.shape_combo.currentIndex()
         if 0 <= shape_i < len(_SHAPE_LABELS):
             color.shape = _SHAPE_LABELS[shape_i][1]
+        color.rotation_jitter_deg = float(self.rotation_jitter.value())
         color.am_enabled = self.enable_am.isChecked()
+        self._update_custom_shape_controls_visibility()
         self._refresh_cell_hint()
         self._refresh_dirty_button()
+
+    def _custom_shape_validation_error(self) -> str | None:
+        """Return an error message if any AM custom ink lacks a usable SVG stamp."""
+        for color in self._palette:
+            if not color.am_enabled or color.shape != "custom":
+                continue
+            if not color.custom_shape_path:
+                return f"Ink “{color.label}”: choose an SVG for custom shape."
+            try:
+                load_svg_stamp(color.custom_shape_path)
+            except CustomShapeError as exc:
+                return f"Ink “{color.label}”: {exc}"
+        return None
 
     def _refresh_cell_hint(self) -> None:
         color = self._selected_palette_color()
@@ -622,6 +726,10 @@ class JigsteeDialog(QDialog):
         if self._pixels is None:
             QMessageBox.warning(self, "Jigstee", "No layer loaded.")
             return
+        err = self._custom_shape_validation_error()
+        if err:
+            QMessageBox.warning(self, "Jigstee", err)
+            return
         settings = self._settings_from_ui()
         manual = self.mode.currentIndex() == 1
         self._write_after_recompute = False
@@ -662,6 +770,10 @@ class JigsteeDialog(QDialog):
     def _apply_screen(self) -> None:
         if self._pixels is None or not self._palette or not self._ink_order:
             QMessageBox.warning(self, "Jigstee", "Calculate a separation first.")
+            return
+        err = self._custom_shape_validation_error()
+        if err:
+            QMessageBox.warning(self, "Jigstee", err)
             return
         settings = self._settings_from_ui()
         dirty = self._cache.dirty(settings, self._palette, self._ink_order)

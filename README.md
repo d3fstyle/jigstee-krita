@@ -45,7 +45,9 @@ Pick an ink in the combo, then tune that plate’s screen. New inks get staggere
 | **Ink** | Which palette color’s screen you are editing. |
 | **LPI** | Lines per inch. Converted with the document DPI: `cell_px = max(2, dpi / lpi)`. Higher LPI = finer screen. |
 | **Angle°** | Screen angle for that ink (0–90°). |
-| **Shape** | AM spot: Circle, Ellipse (~2:1), Square, Line, Diamond. |
+| **Shape** | AM spot: Circle, Ellipse (~2:1), Square, Line, Diamond, or **Custom** (SVG silhouette). |
+| **SVG** | (Custom only) Browse to a `.svg`; filled paths are rasterized to a 1024² stamp and merged into one spot shape. |
+| **Rot. jitter** | (Custom only) Extra per-cell rotation `0–180°` (deterministic). `0` keeps all spots aligned to the screen angle. |
 | **Enable AM** | When off, that ink prints solid coverage (no halftone). |
 
 A read-only hint shows the resulting cell size at the document DPI (e.g. `cell ≈ 6.7 px @ 300 dpi`).
